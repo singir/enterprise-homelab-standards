@@ -3,17 +3,30 @@
 from typing import Any, Dict, List
 
 
+def _is_image_pinned(image: str) -> bool:
+    if not image:
+        return False
+    if "@sha256:" in image:
+        return True
+    last_segment = image.rsplit("/", 1)[-1]
+    if ":" not in last_segment:
+        return False
+    tag = last_segment.rsplit(":", 1)[-1].strip().lower()
+    return bool(tag) and tag != "latest"
+
+
 def audit_pod_spec(pod_spec: Dict[str, Any]) -> List[str]:
-    """Flag hobbyist shortcuts in a Pod/Deployment template spec."""
+    """Flag hobbyist shortcuts in a Pod/Deployment template spec (containers + initContainers)."""
     violations: List[str] = []
     if pod_spec.get("hostNetwork") is True:
         violations.append("hostNetwork: true is forbidden under enterprise baseline")
 
-    for container in pod_spec.get("containers") or []:
+    all_containers = list(pod_spec.get("containers") or []) + list(pod_spec.get("initContainers") or [])
+    for container in all_containers:
         name = container.get("name", "<unnamed>")
         image = str(container.get("image", ""))
-        if not image or image.endswith(":latest") or (":" not in image and "@sha256:" not in image):
-            violations.append(f"{name}: image must pin a version tag or @sha256 digest (no :latest)")
+        if not _is_image_pinned(image):
+            violations.append(f"{name}: image must pin a version tag or @sha256 digest (no :latest or untagged)")
 
         sec_ctx = container.get("securityContext") or {}
         if sec_ctx.get("privileged") is True:
